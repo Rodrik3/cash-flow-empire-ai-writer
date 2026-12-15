@@ -1,21 +1,16 @@
 <?php
-// Copy this file to config.php. Never commit config.php to GitHub.
+declare(strict_types=1);
+
 return [
-    'db' => [
-        'host' => 'localhost',
-        'name' => 'YOUR_IONOS_DATABASE_NAME',
-        'user' => 'YOUR_IONOS_DATABASE_USER',
-        'pass' => 'YOUR_IONOS_DATABASE_PASSWORD',
-        'charset' => 'utf8mb4',
-    ],
     'app' => [
         'name' => 'Cash Flow Empire',
-        'base_url' => 'https://app.dbtcashflow.com',
+        'base_url' => getenv('APP_URL') ?: '',
         'session_name' => 'cfe_session',
-        'app_key' => 'REPLACE_WITH_A_LONG_RANDOM_SECRET',
+        'app_key' => getenv('APP_KEY') ?: '',
     ],
+
     'openai' => [
-        'api_key' => '', // Keep server-side only. Add your OpenAI API key here.
-        'model' => 'gpt-4.1-mini',
+        'api_key' => getenv('OPENAI_API_KEY') ?: '',
+        'model' => getenv('OPENAI_MODEL') ?: 'gpt-4.1-mini',
     ],
 ];
