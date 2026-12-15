@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&family=Big+Shoulders+Display:wght@700;800;900&display=swap');
 *{box-sizing:border-box}body{margin:0;background:#0d111b;color:#f4f5f8;font:16px/1.55 Arial,sans-serif}.top{background:#171d2b;border-bottom:1px solid #343b4b;padding:18px max(5%,calc((100% - 1100px)/2));display:flex;gap:25px;align-items:center;justify-content:space-between;flex-wrap:wrap}.brand{font-size:19px;font-weight:800;color:#fff;text-decoration:none;letter-spacing:1px}.brand b,h1,.gold{color:#e7bd61}nav{display:flex;gap:16px;flex-wrap:wrap}a{color:#e7bd61}nav a{text-decoration:none;font-size:14px}.container{max-width:1050px;margin:38px auto;padding:0 20px;min-height:72vh}.hero,.panel,.stat{background:#171e2d;border:1px solid #343d50;border-radius:14px;padding:24px;margin-bottom:18px}.hero{padding:38px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}.btn,button{display:inline-block;background:#e7bd61;color:#171717;border:0;border-radius:8px;padding:12px 18px;font-weight:700;text-decoration:none;cursor:pointer}.btn.secondary{background:#30394c;color:#fff}.field{margin:14px 0}label{display:block;margin-bottom:6px;font-weight:700}input,select,textarea{width:100%;padding:12px;border:1px solid #46516a;border-radius:8px;background:#0f1522;color:#fff;font:inherit}textarea{min-height:110px}small,.muted{color:#aab3c5}.notice{padding:12px 15px;border-radius:8px;background:#29364a;margin-bottom:16px}.notice.error{background:#542d32}.notice.success{background:#244b3c}.letter{white-space:pre-wrap;background:#fff;color:#171717;border-radius:8px;padding:22px;font:15px/1.6 Georgia,serif}.pill{display:inline-block;padding:4px 9px;background:#30394c;border-radius:30px;font-size:12px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #343d50}footer{text-align:center;color:#8993a7;padding:25px;font-size:12px}@media(max-width:600px){.top{display:block}.top nav{margin-top:12px}.hero{padding:24px}}
 
 /* CASH FLOW EMPIIRE LLC - Brand Styling */
@@ -122,5 +123,39 @@ footer {
     }
     .hero h1 {
         font-size: 42px;
+        .brand {
+    font-family: "Big Shoulders Display", Impact, sans-serif;
+    font-size: 26px;
+    letter-spacing: 0.5px;
+}
+
+.brand span {
+    color: #27e07b !important;
+}
+
+h1, h2, h3 {
+    font-family: "Big Shoulders Display", Impact, sans-serif;
+    font-weight: 900;
+}
+
+.btn, button, nav a {
+    font-family: "Barlow Condensed", Arial, sans-serif;
+    font-weight: 700;
+    text-transform: uppercase;
+    font-size: 18px;
+}
+
+.hero h1 {
+    font-size: clamp(42px, 7vw, 100px);
+}
+
+.hero .gold {
+    letter-spacing: 3px;
+    font-weight: 700;
+}
+
+.container {
+    max-width: 1320px;
+}
     }
 }
