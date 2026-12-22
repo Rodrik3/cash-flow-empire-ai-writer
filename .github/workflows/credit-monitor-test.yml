@@ -1,0 +1,37 @@
+name: Cash Flow Empiire Credit Monitor Test
+
+on:
+  push:
+    branches:
+      - credit-monitor-demo
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout software
+        uses: actions/checkout@v6
+
+      - name: Build existing Docker application
+        run: docker build -t cfe-test .
+
+      - name: Check PHP syntax
+        run: |
+          docker run --rm --entrypoint sh cfe-test -c '
+            find /var/www/html/app /var/www/html/public \
+              -name "*.php" -type f -print0 |
+              xargs -0 -n1 php -l
+          '
+
+      - name: Verify credit monitoring files
+        run: |
+          test -f public/credit-monitor.php
+          grep -Fq 'credit-monitor.php' app/functions.php
+          echo "Credit monitoring files verified."
