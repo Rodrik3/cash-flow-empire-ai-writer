@@ -82,7 +82,7 @@ jobs:
             -e CFE_MONITOR_INVITE=fictional-ci-invitation-code-123456 \
             cfe-test
 
-          curl --retry 10 --retry-connrefused \
+          curl --retry 10 --retry-connrefused --retry-all-errors \
             --retry-delay 2 -fsS \
             'http://localhost:18080/index.php?page=login' \
             -o login.html
