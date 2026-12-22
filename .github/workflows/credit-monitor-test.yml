@@ -19,7 +19,7 @@ jobs:
       - name: Checkout software
         uses: actions/checkout@v6
 
-      - name: Build existing Docker application
+      - name: Build Docker application
         run: docker build -t cfe-test .
 
       - name: Check PHP syntax
@@ -34,4 +34,70 @@ jobs:
         run: |
           test -f public/credit-monitor.php
           grep -Fq 'credit-monitor.php' app/functions.php
-          echo "Credit monitoring files verified."
+
+      - name: Test temporary database and dashboard
+        run: |
+          set -euo pipefail
+
+          docker network create cfe-test-network
+
+          docker run -d \
+            --name cfe-test-db \
+            --network cfe-test-network \
+            -e POSTGRES_PASSWORD=test-only-password \
+            -e POSTGRES_DB=cfe \
+            postgres:16
+
+          until docker exec cfe-test-db pg_isready -h 127.0.0.1 -U postgres -d cfe; do
+            sleep 2
+          done
+
+          openssl req -new -x509 -nodes -days 1 \
+            -subj "/CN=cfe-test-db" \
+            -out server.crt -keyout server.key
+
+          docker cp server.crt cfe-test-db:/var/lib/postgresql/data/server.crt
+          docker cp server.key cfe-test-db:/var/lib/postgresql/data/server.key
+
+          docker exec cfe-test-db sh -c 'chown postgres:postgres "$PGDATA/server.crt" "$PGDATA/server.key" && chmod 600 "$PGDATA/server.key"'
+
+          docker exec cfe-test-db psql -U postgres -d cfe -c "ALTER SYSTEM SET ssl = 'on';"
+
+          docker restart cfe-test-db
+
+          until docker exec cfe-test-db pg_isready -h 127.0.0.1 -U postgres -d cfe; do
+            sleep 2
+          done
+
+          docker exec -i cfe-test-db psql -v ON_ERROR_STOP=1 -U postgres -d cfe < database/schema.sql
+
+          docker run -d \
+            --name cfe-test-app \
+            --network cfe-test-network \
+            -p 127.0.0.1:18080:10000 \
+            -e DATABASE_URL=postgresql://postgres:test-only-password@cfe-test-db:5432/cfe \
+            -e CFE_MONITOR_DEMO_ENABLED=1 \
+            -e CFE_MONITOR_SETUP=1 \
+            -e CFE_MONITOR_AI_ENABLED=0 \
+            -e CFE_MONITOR_INVITE=fictional-ci-invitation-code-123456 \
+            cfe-test
+
+          curl --retry 10 --retry-connrefused \
+            --retry-delay 2 -fsS \
+            'http://localhost:18080/index.php?page=login' \
+            -o login.html
+
+          grep -Fq 'Customer login' login.html
+
+          curl -fsS -D response.txt -o /dev/null \
+            'http://localhost:18080/credit-monitor.php'
+
+          grep -iq 'Location: index.php?page=login' response.txt
+
+          echo "Database connection and protected credit monitoring route verified."
+
+      - name: Clean up test containers
+        if: always()
+        run: |
+          docker rm -f cfe-test-app cfe-test-db || true
+          docker network rm cfe-test-network || true
