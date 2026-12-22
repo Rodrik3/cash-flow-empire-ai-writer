@@ -1,0 +1,182 @@
+name: Cash Flow Empiire Credit Monitor Test
+
+on:
+  push:
+    branches:
+      - credit-monitor-demo
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout software
+        uses: actions/checkout@v6
+
+      - name: Build Docker application
+        run: docker build -t cfe-test .
+
+      - name: Check PHP syntax
+        run: |
+          docker run --rm --entrypoint sh cfe-test -c '
+            find /var/www/html/app /var/www/html/public \
+              -name "*.php" -type f -print0 |
+              xargs -0 -n1 php -l
+          '
+
+      - name: Verify credit monitoring files
+        run: |
+          test -f public/credit-monitor.php
+          grep -Fq 'credit-monitor.php' app/functions.php
+
+      - name: Test temporary database and dashboard
+        run: |
+          set -euo pipefail
+
+          docker network create cfe-test-network
+
+          docker run -d \
+            --name cfe-test-db \
+            --network cfe-test-network \
+            -e POSTGRES_PASSWORD=test-only-password \
+            -e POSTGRES_DB=cfe \
+            postgres:16
+
+          until docker exec cfe-test-db pg_isready -h 127.0.0.1 -U postgres -d cfe; do
+            sleep 2
+          done
+
+          openssl req -new -x509 -nodes -days 1 \
+            -subj "/CN=cfe-test-db" \
+            -out server.crt -keyout server.key
+
+          docker cp server.crt cfe-test-db:/var/lib/postgresql/data/server.crt
+          docker cp server.key cfe-test-db:/var/lib/postgresql/data/server.key
+
+          docker exec cfe-test-db sh -c 'chown postgres:postgres "$PGDATA/server.crt" "$PGDATA/server.key" && chmod 600 "$PGDATA/server.key"'
+
+          docker exec cfe-test-db psql -U postgres -d cfe -c "ALTER SYSTEM SET ssl = 'on';"
+
+          docker restart cfe-test-db
+
+          until docker exec cfe-test-db pg_isready -h 127.0.0.1 -U postgres -d cfe; do
+            sleep 2
+          done
+
+          docker exec -i cfe-test-db psql -v ON_ERROR_STOP=1 -U postgres -d cfe < database/schema.sql
+
+          docker run -d \
+            --name cfe-test-app \
+            --network cfe-test-network \
+            -p 127.0.0.1:18080:10000 \
+            -e DATABASE_URL=postgresql://postgres:test-only-password@cfe-test-db:5432/cfe \
+            -e CFE_MONITOR_DEMO_ENABLED=1 \
+            -e CFE_MONITOR_SETUP=1 \
+            -e CFE_MONITOR_AI_ENABLED=0 \
+            -e CFE_MONITOR_INVITE=fictional-ci-invitation-code-123456 \
+            cfe-test
+
+          curl --retry 10 --retry-connrefused --retry-all-errors \
+            --retry-delay 2 -fsS \
+            'http://localhost:18080/index.php?page=login' \
+            -o login.html
+
+          grep -Fq 'Customer login' login.html
+
+          curl -fsS -D response.txt -o /dev/null \
+            'http://localhost:18080/credit-monitor.php'
+
+          grep -iq 'Location: index.php?page=login' response.txt
+
+          echo "Database connection and protected credit monitoring route verified."
+      - name: Test signed-in credit monitoring dashboard
+        run: |
+          set -euo pipefail
+
+          hash=$(docker run --rm --entrypoint php cfe-test -r 'echo password_hash("ci-only-password-12345", PASSWORD_DEFAULT);')
+
+          docker exec cfe-test-db psql -v ON_ERROR_STOP=1 -U postgres -d cfe -c "INSERT INTO users(name,email,password_hash) VALUES ('Demo Tester','ci@example.test','$hash');"
+
+          base=http://localhost:18080
+
+          curl -fsS -c cookies "$base/index.php?page=login" -o login.html
+
+          csrf=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' login.html)
+          test -n "$csrf"
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "email=ci@example.test" \
+            --data-urlencode "password=ci-only-password-12345" \
+            "$base/index.php?page=login" -o dashboard.html
+
+          grep -Fq 'Credit Monitoring' dashboard.html
+
+          curl -fsS -b cookies -c cookies \
+            "$base/credit-monitor.php" -o gate.html
+
+          grep -Fq 'Private demo' gate.html
+
+          csrf=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' gate.html)
+          test -n "$csrf"
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=unlock" \
+            --data-urlencode "invite=fictional-ci-invitation-code-123456" \
+            "$base/credit-monitor.php" -o monitor.html
+
+          grep -Fq 'Your credit overview' monitor.html
+          grep -Fq 'Score history' monitor.html
+
+          for bureau in Experian Equifax TransUnion; do
+            grep -Fq "$bureau" monitor.html
+          done
+
+          curl -fsS -b cookies \
+            "$base/credit-monitor.php?tab=reports" -o reports.html
+
+          grep -Fq 'Fictional report summaries' reports.html
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=plan" \
+            --data-urlencode "plan=elite" \
+            "$base/credit-monitor.php?tab=membership" -o plan.html
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=read" \
+            --data-urlencode "alert=0" \
+            "$base/credit-monitor.php?tab=alerts" -o alerts.html
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=enroll" \
+            --data-urlencode "consent=yes" \
+            "$base/credit-monitor.php?tab=sandbox" -o sandbox.html
+
+          curl -fsS -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=education" \
+            --data-urlencode "topic=errors" \
+            "$base/credit-monitor.php?tab=education" -o education.html
+
+          grep -Fq 'Built-in educational guide' education.html
+
+          result=$(docker exec cfe-test-db psql -U postgres -d cfe -tA -c 'SELECT plan,read_mask,sandbox_consent FROM public.cfe_monitor_demo')
+
+          test "$result" = 'elite|1|1'
+
+          echo "Credit monitoring dashboard functional tests passed."
+      - name: Clean up test containers
+        if: always()
+        run: |
+          docker rm -f cfe-test-app cfe-test-db || true
+          docker network rm cfe-test-network || true
