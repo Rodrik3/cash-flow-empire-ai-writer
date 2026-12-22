@@ -95,7 +95,86 @@ jobs:
           grep -iq 'Location: index.php?page=login' response.txt
 
           echo "Database connection and protected credit monitoring route verified."
+      - name: Test signed-in credit monitoring dashboard
+        run: |
+          set -euo pipefail
 
+          hash=$(docker run --rm --entrypoint php cfe-test -r 'echo password_hash("ci-only-password-12345", PASSWORD_DEFAULT);')
+
+          docker exec cfe-test-db psql -v ON_ERROR_STOP=1 -U postgres -d cfe -c "INSERT INTO users(name,email,password_hash) VALUES ('Demo Tester','ci@example.test','$hash');"
+
+          base=http://localhost:18080
+
+          curl -fsS -c cookies "$base/index.php?page=login" -o login.html
+
+          csrf=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' login.html)
+          test -n "$csrf"
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "email=ci@example.test" \
+            --data-urlencode "password=ci-only-password-12345" \
+            "$base/index.php?page=login" -o dashboard.html
+
+          grep -Fq 'Credit Monitoring' dashboard.html
+
+          curl -fsS -b cookies -c cookies \
+            "$base/credit-monitor.php" -o gate.html
+
+          grep -Fq 'Private demo' gate.html
+
+          csrf=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' gate.html)
+          test -n "$csrf"
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=unlock" \
+            --data-urlencode "invite=fictional-ci-invitation-code-123456" \
+            "$base/credit-monitor.php" -o monitor.html
+
+          grep -Fq 'Your credit overview' monitor.html
+          grep -Fq 'Score history' monitor.html
+
+          for bureau in Experian Equifax TransUnion; do
+            grep -Fq "$bureau" monitor.html
+          done
+
+          curl -fsS -b cookies \
+            "$base/credit-monitor.php?tab=reports" -o reports.html
+
+          grep -Fq 'Fictional report summaries' reports.html
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=plan" \
+            --data-urlencode "plan=elite" \
+            "$base/credit-monitor.php?tab=membership" -o plan.html
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=read" \
+            --data-urlencode "alert=0" \
+            "$base/credit-monitor.php?tab=alerts" -o alerts.html
+
+          curl -fsSL -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=enroll" \
+            --data-urlencode "consent=yes" \
+            "$base/credit-monitor.php?tab=sandbox" -o sandbox.html
+
+          curl -fsS -b cookies -c cookies \
+            --data-urlencode "csrf=$csrf" \
+            --data-urlencode "action=education" \
+            --data-urlencode "topic=errors" \
+            "$base/credit-monitor.php?tab=education" -o education.html
+
+          grep -Fq 'Built-in educational guide' education.html
+
+          result=$(docker exec cfe-test-db psql -U postgres -d cfe -tA -c 'SELECT plan,read_mask,sandbox_consent FROM public.cfe_monitor_demo')
+
+          test "$result" = 'elite|1|1'
+
+          echo "Credit monitoring dashboard functional tests passed."
       - name: Clean up test containers
         if: always()
         run: |
